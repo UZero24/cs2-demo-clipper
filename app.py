@@ -60,8 +60,8 @@ def select_events(events, player, mode, category, highlights=None, round_id=None
         highlights = HIGHLIGHTS if highlights is None else highlights
         round_counts = {}
         for event in kills:
-            round_id = event["total_rounds_played"]
-            round_counts[round_id] = round_counts.get(round_id, 0) + 1
+            event_round = event["total_rounds_played"]
+            round_counts[event_round] = round_counts.get(event_round, 0) + 1
         selected = [
             event for event in kills
             if MULTIKILL_TYPES.get(min(5, round_counts[event["total_rounds_played"]])) in highlights
@@ -125,6 +125,25 @@ def make_clips(selected, kills, tick_zero, tick_rate, duration, *,
         clips.append((start, end, initial, updates))
         shown_kills += right - left
     return clips
+
+
+def preview_selection(events, player, mode, category, highlights=None, round_id=None):
+    """Describe the exact pre-encoding clip windows without launching CS2."""
+    montage = mode == "单回合特剪"
+    rounds = []
+    if montage:
+        matches, _ = select_events(events, player, "高光", category, highlights)
+        rounds = sorted({event["total_rounds_played"] for event in matches})
+    selected, kills = select_events(events, player, mode, category, highlights, round_id)
+    clips = make_clips(selected, kills, 0, 64, float("inf"), style="不显示", montage=montage)
+    return {
+        "events": len(selected),
+        "clips": len(clips),
+        "rounds": rounds,
+        "selected_round": selected[0]["total_rounds_played"] if montage and selected else None,
+        "duration_seconds": sum(end - start for start, end, _, _ in clips),
+        "segments": [{"start": start, "end": end} for start, end, _, _ in clips],
+    }
 
 
 def ass_time(value):

@@ -8,7 +8,7 @@ import threading
 import webbrowser
 from urllib.parse import quote
 
-from app import ALL, COUNTERS, HIGHLIGHTS, MODES, WEAPONS, make_clips, read_demo, select_events
+from app import ALL, COUNTERS, HIGHLIGHTS, MODES, WEAPONS, make_clips, preview_selection, read_demo, select_events
 from capture_settings import CaptureSettings, SIZES
 from recorder import RECORDER, record_demo
 
@@ -44,8 +44,9 @@ def serve():
                     self.send(html, "text/html; charset=utf-8")
                 elif self.path == prefix + "/preview-frame.jpg":
                     self.send(Path(__file__).with_name("preview-frame.jpg").read_bytes(), "image/jpeg")
-                elif self.path == prefix + "/advanced.js":
-                    self.send(Path(__file__).with_name("advanced.js").read_bytes(), "text/javascript; charset=utf-8")
+                elif self.path in (prefix + "/advanced.js", prefix + "/preview-queue.js"):
+                    script = self.path.rsplit("/", 1)[1]
+                    self.send(Path(__file__).with_name(script).read_bytes(), "text/javascript; charset=utf-8")
                 elif self.path == prefix + "/status":
                     with lock:
                         self.reply({
@@ -75,11 +76,16 @@ def serve():
                 if self.path not in (prefix + "/demo", prefix + "/preview", prefix + "/export"):
                     self.send_error(404)
                     return
+                is_preview = self.path == prefix + "/preview"
                 with lock:
                     if state["busy"]:
                         self.reply({"error": "正在处理，请稍候。"}, 409)
                         return
-                    state["busy"] = True
+                    # A preview reads an immutable snapshot and never occupies
+                    # the upload/export lock. Those operations remain exclusive.
+                    events, players = state["events"], state["players"]
+                    if not is_preview:
+                        state["busy"] = True
                 background = False
                 try:
                     length = int(self.headers.get("Content-Length", 0))
@@ -107,7 +113,7 @@ def serve():
                         if not 0 < length <= 4096:
                             raise ValueError("剪辑选项无效。")
                         settings = json.loads(self.rfile.read(length))
-                        player = state["players"].get(settings.get("player"))
+                        player = players.get(settings.get("player"))
                         mode, weapon = settings.get("mode"), settings.get("weapon")
                         if player is None or mode not in MODES or weapon not in (ALL, *WEAPONS):
                             raise ValueError("请先选择 Demo、选手和剪辑模式。")
@@ -125,17 +131,12 @@ def serve():
                         transition = settings.get("transition", "original")
                         if transition not in ("original", "broadcast"):
                             raise ValueError("转场样式无效。")
-                        events = state["events"]
-                        rounds = []
-                        if montage:
-                            matches, _ = select_events(events, player, "高光", weapon, highlights)
-                            rounds = sorted({event["total_rounds_played"] for event in matches})
-                        selected, kills = select_events(events, player, mode, weapon, highlights, settings.get("round"))
+                        if is_preview:
+                            self.reply(preview_selection(events, player, mode, weapon, highlights, settings.get("round")))
+                            return
 
-                        if self.path.endswith("/preview"):
-                            clips = make_clips(selected, kills, 0, 64, float("inf"), montage=montage)
-                            self.reply({"events": len(selected), "clips": len(clips), "rounds": rounds})
-                        elif not RECORDER.is_file():
+                        selected, kills = select_events(events, player, mode, weapon, highlights, settings.get("round"))
+                        if not RECORDER.is_file():
                             raise ValueError("内置录制组件缺失，请从完整的工具目录启动。")
                         elif not selected:
                             raise ValueError("当前筛选没有可剪辑的事件。")
@@ -168,7 +169,7 @@ def serve():
                 except Exception as error:
                     self.reply({"error": str(error)}, 400)
                 finally:
-                    if not background:
+                    if not is_preview and not background:
                         with lock:
                             state["busy"] = False
 

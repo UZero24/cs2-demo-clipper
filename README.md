@@ -2,7 +2,7 @@
 
 拖入一场 CS2 Demo，选个选手，就能一键导出他的高光、击杀或死亡合集；打开「击杀-死亡」统计，1 杀 20 死会自动显示为 **`i20`**。
 
-工具在 Windows 本地解析 Demo、录制选手视角并生成 MP4。[下载源码 ZIP](https://github.com/Erbsen16/cs2-demo-clipper/archive/refs/heads/main.zip) · [GitHub 项目主页](https://github.com/Erbsen16/cs2-demo-clipper)
+工具在 Windows 本地解析 Demo、录制选手视角并生成 MP4。[下载源码 ZIP](https://github.com/UZero24/cs2-demo-clipper/archive/refs/heads/main.zip) · [GitHub 项目主页](https://github.com/UZero24/cs2-demo-clipper)
 
 ## 启动
 
@@ -18,7 +18,8 @@
 
 1. 拖入比赛的 `.dem` 文件，从名单里选一名选手。
 2. 选择 **高光**、**全部击杀**、**全部死亡** 或 **击杀和死亡**。要做狙击、步枪、手枪或冲锋枪合集，可在「枪械」里筛选。
-3. 点 **自动导出 MP4**。工具会启动 CS2 录制，完成后浏览器会下载成片。
+3. 导出前可查看匹配事件、合并后的片段数和预计成片时长。展开「片段时间轴」可检查每个片段在 Demo 中的起止时间，再确认剪辑模式与所选回合。
+4. 点 **自动导出 MP4**。工具会启动 CS2 录制，完成后浏览器会下载成片。
 
 想剪出 fEAR 的 `i20` 第一视角？在对应的 Inferno Demo 里选 **fearcs2**，剪辑模式选 **击杀和死亡**，画面统计选 **击杀-死亡**，再取消 **显示 KILLS 字样**。片中战绩会随比赛更新，到第 20 次死亡时显示为 `i20`。
 
@@ -47,6 +48,17 @@
 5. 选好画面统计样式，点 **从已有录像导出**。
 
 高光规则包括单回合多杀、爆头、盲狙、穿烟和穿墙。每个事件截取前 5 秒至后 3 秒，重叠片段合并。
+
+## 开发验证
+
+不启动 CS2 即可运行合成事件与本地 HTTP 接口回归测试：
+
+```shell
+python -m unittest discover -s tests -v
+node --test tests/test_preview_queue.cjs
+```
+
+浏览器端集成测试可选：安装 Playwright 并将环境变量 `CS2_TEST_CHROMIUM` 指向 Chromium 可执行文件；不设置时该测试自动跳过。以上测试不使用真实比赛录像，也不会启动 Steam。
 
 ## 许可证与依赖
 
