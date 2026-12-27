@@ -196,11 +196,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     start = 0
     for end, next_text in [*updates, (length, None)]:
         if text is not None and ass_time(end) != ass_time(start):
-            pulse = (
-                r"{\fscx112\fscy112\c&H9BCDF2&\t(0,180,\fscx100\fscy100\c&HFFFFFF&)}"
-                if any(abs(start - moment) < 0.04 for moment in emphasis) else ""
-            )
-            lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{placement}{pulse}{text}\n")
+            lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{placement}{text}\n")
         text = next_text
         start = end
     path.write_text("".join(lines), encoding="utf-8")
@@ -214,35 +210,7 @@ def export_video(source, destination, selected, kills, tick_zero, rate, progress
     encode_clips(destination, [(source, *clip) for clip in clips], progress, montage=montage)
 
 
-def broadcast_transition(length, enters, exits):
-    """Restrained edge sweep: the action and HUD never get covered."""
-    filters = []
-    beat = min(0.018, length / 40)
-    for band in range(5):
-        y = f"ih*{band}/5"
-        if exits:
-            onset = max(0, length - beat * (6 - band))
-            filters.append(f"drawbox=x=iw*0.96:y={y}:w=iw*0.04:h=ih/5+1:color=0xF5AD36@0.40:t=fill:enable='gte(t,{onset})'")
-        if enters:
-            release = beat * (band + 2)
-            filters.append(f"drawbox=x=0:y={y}:w=iw*0.04:h=ih/5+1:color=0xF5AD36@0.40:t=fill:enable='lt(t,{release})'")
-    return filters
-
-
-def esports_emphasis(length, moments):
-    """A short, event-synced tonal and border accent; preserve the entire HUD."""
-    windows = [(max(0, moment - 0.06), min(length, moment + 0.18))
-               for moment in moments if 0 <= moment < length]
-    if not windows:
-        return []
-    enable = "+".join(f"between(t,{start:.2f},{end:.2f})" for start, end in windows)
-    return [
-        f"eq=contrast=1.10:brightness=0.014:saturation=1.04:enable='{enable}'",
-        f"drawbox=x=iw*0.025:y=ih*0.025:w=iw*0.95:h=ih*0.95:color=0xE9BB72@0.40:t=2:enable='{enable}'",
-    ]
-
-
-def encode_clips(destination, clips, progress, advanced=None, montage=False, *, broadcast=False, continuous_seams=(), emphasis_times=()):
+def encode_clips(destination, clips, progress, advanced=None, montage=False, *, broadcast=False, continuous_seams=(), emphasis_times=(), pacing_spans=()):
     import imageio_ffmpeg
 
     executable = imageio_ffmpeg.get_ffmpeg_exe()
@@ -266,10 +234,12 @@ def encode_clips(destination, clips, progress, advanced=None, montage=False, *, 
             length = end - start
             enters = index > 0 and index not in continuous_seams
             exits = index < len(clips) - 1 and index + 1 not in continuous_seams
-            emphasis = emphasis_times[index] if broadcast and index < len(emphasis_times) else ()
-            if broadcast:
-                filters.extend(broadcast_transition(length, enters, exits))
-                filters.extend(esports_emphasis(length, emphasis))
+            from pacing import output_time
+            spans = pacing_spans[index] if index < len(pacing_spans) else ()
+            retime = any(rate != 1 for _, _, rate in spans)
+            if retime:
+                length = output_time(spans, end-start)
+                updates = [(output_time(spans,t), text) for t,text in updates]
             # Preserve the hard picture cut and the game audio dynamics. Tiny
             # audio fades remove clicks without muting the next encounter.
             fades = []
@@ -281,13 +251,34 @@ def encode_clips(destination, clips, progress, advanced=None, montage=False, *, 
             fades.append("alimiter=limit=0.90:level=0:latency=1")
             audio_filters = ["-af", ",".join(fades)]
             if initial is not None:
-                write_counter(root / "counter.ass", end - start, initial, updates, advanced, emphasis=emphasis)
+                write_counter(root / "counter.ass", length, initial, updates, advanced)
                 filters.append("subtitles=counter.ass")
             name = f"clip{index}.mp4"
+            input_args = ["-ss", str(start), "-i", source, "-t", str(length)]
+            if retime:
+                probe = subprocess.run([executable,"-hide_banner","-i",source], capture_output=True,
+                                       creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                audio = b"Audio:" in probe.stderr
+                graph=[]; concat=[]
+                for j,(a,b,rate) in enumerate(spans):
+                    graph.append(f"[0:v:0]trim=start={a}:end={b},setpts=(PTS-STARTPTS)/{rate}[v{j}]")
+                    concat.append(f"[v{j}]")
+                    if audio:
+                        graph.append(f"[0:a:0]atrim=start={a}:end={b},asetpts=PTS-STARTPTS,atempo={rate},apad,atrim=duration={(b-a)/rate}[a{j}]")
+                        concat.append(f"[a{j}]")
+                graph.append("".join(concat)+f"concat=n={len(spans)}:v=1:a={int(audio)}[vc]"+("[ac]" if audio else ""))
+                import re
+                rate_match = re.search(rb"([0-9]+(?:\.[0-9]+)?) fps",probe.stderr)
+                fps=advanced.fps if advanced else float(rate_match.group(1)) if rate_match else 30
+                graph.append("[vc]"+",".join([f"fps={fps}",*filters])+"[vout]")
+                if audio:
+                    graph.append("[ac]"+",".join(fades)+"[aout]")
+                mapping=["-filter_complex",";".join(graph),"-map","[vout]"]+(["-map","[aout]"] if audio else [])
+                audio_filters=[]
+            else:
+                mapping=["-map","0:v:0","-map","0:a:0?","-vf",",".join(filters)]
             ffmpeg([
-                "-ss", str(start), "-i", source, "-t", str(end - start),
-                "-map", "0:v:0", "-map", "0:a:0?",
-                "-vf", ",".join(filters),
+                *input_args,*mapping,
                 "-c:v", "libx264", "-preset", "medium", "-crf", str(advanced.crf if advanced else 18), "-pix_fmt", "yuv420p",
                 *audio_filters, "-c:a", "aac", "-b:a", "192k", name,
             ], folder)

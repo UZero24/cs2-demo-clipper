@@ -28,8 +28,8 @@ from capture_settings import capture_span
 
 sys.modules['imageio_ffmpeg'] = SimpleNamespace(get_ffmpeg_exe=lambda: os.environ['CS2_FIXTURE_FFMPEG'])
 
-def fake_record(demo, dest, player, name, clips, progress, advanced, montage, *, broadcast, emphasis_ticks=()):
-    assert montage and broadcast
+def fake_record(demo, dest, player, name, clips, progress, advanced, montage, *, broadcast, emphasis_ticks=(), rhythm="off"):
+    assert montage and broadcast and rhythm == "balanced"
     assert player == '1'
     assert emphasis_ticks == [640, 832]
     assert [(a,b) for a,b,_,_ in clips] == [(6.5, 15.25)]

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app import ALL, make_clips, select_events, broadcast_transition, write_counter
+from app import ALL, make_clips, select_events, write_counter
 import capture_settings
 
 
@@ -49,14 +49,6 @@ class ClipQualityTests(unittest.TestCase):
     def test_capture_quality_default_is_full_hd_30fps(self):
         self.assertEqual((1920, 1080), getattr(capture_settings, "DEFAULT_CAPTURE_SIZE", None))
         self.assertEqual(30, getattr(capture_settings, "DEFAULT_CAPTURE_FPS", None))
-
-    def test_broadcast_transition_respects_center_of_frame(self):
-        filters = broadcast_transition(4, enters=True, exits=True)
-        self.assertTrue(filters)
-        for f in filters:
-            self.assertNotIn('w=iw:', f)
-            self.assertNotIn('color=white@', f)
-            self.assertIn('w=iw*0.04', f)
 
     def test_counter_has_readable_outline(self):
         with tempfile.TemporaryDirectory() as folder:

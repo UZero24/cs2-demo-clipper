@@ -220,8 +220,8 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
       <div class="block">
         <div class="output-spec"><div><strong id="outputResolution">1920 × 1080 · 30fps</strong><small id="outputCodec">H.264 / AAC · CRF 18</small></div><span class="format">MP4</span></div>
         <div class="field-stack">
-          <label>转场样式<select id="transition"><option value="original">自然直切</option><option value="broadcast">电影高光</option></select></label>
-          <small class="style-hint" id="styleHint">保留自然画面与原声。</small><label>画面统计<select id="counter"><option>仅击杀</option><option>击杀-死亡</option><option>不显示</option></select></label>
+          <label>剪辑风格<select id="transition"><option value="original">自然直切</option><option value="broadcast">电影高光</option></select></label>
+          <label id="rhythmLabel" hidden>&#33410;&#22863;&#24378;&#24230;<select id="rhythm"><option value="off">&#21407;&#36895;</option><option value="balanced" selected>&#36866;&#24230;</option><option value="strong">&#26126;&#26174;</option></select></label><small class="style-hint" id="styleHint">保留自然画面与原声。</small><label>画面统计<select id="counter"><option>仅击杀</option><option>击杀-死亡</option><option>不显示</option></select></label>
           <label class="check"><input type="checkbox" id="showLabel" checked>显示 KILLS 字样</label>
         </div>
         <div class="advanced-bar">
@@ -292,7 +292,7 @@ function controls() {
   $('eventLabel').textContent=fullRoundMode?'本回合击杀':'匹配事件';
   $('highlightRow').hidden = !['高光','单回合特剪'].includes($('mode').value);
   $('roundRow').hidden = !roundMode && !fullRoundMode;
-  $('transition').disabled = busy;
+  $('transition').disabled = busy; $('rhythm').disabled = busy;
   $('round').disabled = busy || !$('round').options.length;
   $('highlightTypes').querySelectorAll('input').forEach(input => input.disabled = busy);
   $('counter').disabled = busy;
@@ -317,15 +317,18 @@ async function sync() {
 }
 $('counter').onchange = controls;
 function updateStyleHint() {
-  $('styleHint').textContent = $('transition').value === 'broadcast'
-    ? '实际击杀触发短促画面强调及战绩动画，不改变原声节奏。'
-    : '自然切换，尽量保留原始游戏画面。';
+  const movie=$('transition').value==='broadcast';
+  $('rhythmLabel').hidden=!movie;
+  $('styleHint').textContent=movie
+    ? '真实击杀节奏：缩短长等待，保留关键动作和原声。'
+    : '自然直切，保留原始游戏画面。';
 }
-$('transition').onchange = updateStyleHint;
+$('transition').onchange = () => { $('rhythm').value=$('mode').value==='完整回合'?'off':'balanced'; updateStyleHint(); preview(); };
+$('rhythm').onchange = () => preview();
 const params = () => JSON.stringify({
   player: $('player').value, mode: $('mode').value, weapon: $('weapon').value,
   highlights: Array.from($('highlightTypes').querySelectorAll('input:checked'), input => input.value),
-  transition: $('transition').value,
+  transition: $('transition').value, rhythm:$('rhythm').value,
   round: $('round').value === '' ? null : Number($('round').value),
   includeFreeze: $('includeFreeze').checked,
   advanced: advancedPayload(), counter: $('counter').value, showLabel: $('showLabel').checked,
@@ -372,7 +375,7 @@ function segmentButton(segment,index,from,to,left,right) {
   const button=document.createElement('button');
   button.type='button'; button.dataset.segment=String(index);
   button.style.left=((left-from)/(to-from)*100)+'%';
-  button.style.width=(segment.length/(to-from)*100)+'%';
+  button.style.width=((right-left)/(to-from)*100)+'%';
   button.textContent=String(index+1).padStart(2,'0');
   button.setAttribute('aria-label','片段 '+(index+1)+'，'+formatTime(left,1)+' 至 '+formatTime(right,1)+'，保留 '+formatTime(segment.length,1));
   button.title=button.getAttribute('aria-label');
@@ -395,8 +398,9 @@ function showPlan(data) {
   let cursor=0;
   planSegments=data.segments.map(segment=>{
     const length=segment.end-segment.start;
-    const entry={...segment,length,outStart:cursor,outEnd:cursor+length};
-    cursor+=length; return entry;
+    const outLength=segment.output_duration ?? length;
+    const entry={...segment,length,outLength,outStart:cursor,outEnd:cursor+outLength};
+    cursor+=outLength; return entry;
   });
   const total=Math.max(cursor,0.01);
   const from=planSegments[0].start,to=Math.max(planSegments[planSegments.length-1].end,from+0.01);
@@ -411,7 +415,7 @@ function showPlan(data) {
       [String(index+1).padStart(2,'0'),'segment-index'],
       [formatTime(segment.start,1)+'–'+formatTime(segment.end,1),'segment-range'],
       [formatTime(segment.outStart,1)+'–'+formatTime(segment.outEnd,1),'segment-output'],
-      [formatTime(segment.length,1),'segment-length']
+      [formatTime(segment.outLength,1),'segment-length']
     ]) {const cell=document.createElement('span');cell.className=cls;cell.textContent=value;button.append(cell)}
     row.append(button);return row;
   }));
@@ -422,6 +426,7 @@ function showPlan(data) {
     const r=data.round_info;
     const description=(r.include_freeze?'从回合准备开始':'从冻结结束开始')+' · 全回合连续录制';
     const notes=[];
+    if($('transition').value==='broadcast' && $('rhythm').value!=='off') notes.push('成片已选择变速，完整保留回合内容但不是原速回放。');
     if(r.start_clamped) notes.push('组件最早支持 Tick 96，首回合最前约 1.5 秒无法录制。');
     if(r.player_died) notes.push('选手在本回合阵亡；阵亡后的观察画面由游戏回放决定。');
     if(r.end_limited) notes.push('缺少可确认的后续边界，片段止于回合结束Tick，不额外推测结算画面。');
@@ -510,12 +515,14 @@ $('roundMode').onclick = () => {
 $('fullRoundMode').onclick=()=>{
   $('mode').value=$('mode').value==='完整回合'?'高光':'完整回合';
   $('round').replaceChildren();
+  $('rhythm').value=$('mode').value==='完整回合'?'off':'balanced';
   preview();
 };
 $('includeFreeze').onchange=preview;
 $('highlightTypes').onchange = preview;
 ['player','mode','weapon','round'].forEach(id => $(id).onchange = () => {
   if(id==='player'||id==='mode') $('round').replaceChildren();
+  if(id==='mode') $('rhythm').value=$('mode').value==='完整回合'?'off':'balanced';
   preview();
 });
 

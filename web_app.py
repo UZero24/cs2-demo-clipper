@@ -140,12 +140,24 @@ def serve():
                         transition = settings.get("transition", "original")
                         if transition not in ("original", "broadcast"):
                             raise ValueError("转场样式无效。")
+                        rhythm = settings.get("rhythm", "off" if full_round else "balanced")
+                        if rhythm not in ("off","balanced","strong"):
+                            raise ValueError("Invalid rhythm")
+                        if transition == "original":
+                            rhythm="off"
                         if is_preview:
-                            if full_round:
-                                self.reply(preview_selection(events, player, mode, weapon, highlights, settings.get("round"),
-                                                             round_boundaries=state["round_boundaries"], include_freeze=include_freeze))
-                            else:
-                                self.reply(preview_selection(events, player, mode, weapon, highlights, settings.get("round")))
+                            from pacing import build_pacing, slice_pacing, output_time, decisive_ticks
+                            data=preview_selection(events, player, mode, weapon, highlights, settings.get("round"),
+                                                   round_boundaries=state["round_boundaries"], include_freeze=include_freeze)
+                            if rhythm!="off":
+                                _, all_kills=select_events(events,player,"全部击杀",ALL)
+                                windows=[(segment["start"],segment["end"]) for segment in data["segments"]]
+                                pace=build_pacing(windows,[e["tick"]/64 for e in all_kills],rhythm,key_moments=[t/64 for t in decisive_ticks(all_kills,windows)])
+                                for segment in data["segments"]:
+                                    start,end=segment["start"],segment["end"]
+                                    segment["output_duration"]=output_time(slice_pacing(pace,start,end),end-start)
+                                data["duration_seconds"]=sum(segment["output_duration"] for segment in data["segments"])
+                            self.reply(data)
                             return
 
                         plan = None
@@ -181,6 +193,12 @@ def serve():
                                     capture_style = {"broadcast": transition == "broadcast"}
                                     if full_round:
                                         capture_style["full_round"] = True
+                                    if rhythm != "off":
+                                        capture_style["rhythm"] = rhythm
+                                        from pacing import decisive_ticks
+                                        keys=decisive_ticks(kills,[(a,b) for a,b,_,_ in clips])
+                                        if keys:
+                                            capture_style["key_ticks"] = keys
                                     if transition == "broadcast":
                                         capture_style["emphasis_ticks"] = sorted({event["tick"] for event in kills})
                                     record_demo(demo, output, player, name, clips, update, advanced, montage, **capture_style)
