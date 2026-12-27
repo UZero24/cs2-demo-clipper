@@ -5,9 +5,11 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import uuid
 import winreg
 
-from capture_settings import DEFAULT_CAPTURE_SIZE, DEFAULT_CAPTURE_FPS, capture_span
+from capture_settings import (DEFAULT_CAPTURE_SIZE, DEFAULT_CAPTURE_FPS, capture_span,
+                              capture_chunks, continuous_capture_seams, retry_capture, CaptureLogProgress, capture_kill_moments)
 
 ROOT = Path(__file__).resolve().parent
 RECORDER = ROOT / "runtime/csvg/csvg-0.10.1-win-x64/csvg.exe"
@@ -28,7 +30,7 @@ def game_directory():
     raise RuntimeError("未找到 Steam 中安装的 CS2。")
 
 
-def record_demo(demo, destination, player_id, player_name, clips, progress, advanced=None, montage=False, *, broadcast=False):
+def record_demo(demo, destination, player_id, player_name, clips, progress, advanced=None, montage=False, *, broadcast=False, emphasis_ticks=()):
     from app import encode_clips
 
     if not RECORDER.is_file():
@@ -40,10 +42,10 @@ def record_demo(demo, destination, player_id, player_name, clips, progress, adva
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as error:
             raise RuntimeError("已有剪辑窗口正在录制，请等待本次导出结束。") from error
-        _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast)
+        _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast, emphasis_ticks)
 
 
-def _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast):
+def _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast, emphasis_ticks=()):
     running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq cs2.exe", "/FO", "CSV", "/NH"],
                              capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if b'"cs2.exe"' in running.stdout.lower():
@@ -61,12 +63,15 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
                 "JpegQuality": {16: 97, 18: 95, 23: 82}[advanced.crf],
             })
         (root / "appsettings.json").write_text(json.dumps(settings), encoding="utf-8")
-        pending = list(clips)
+        fps = advanced.fps if advanced else DEFAULT_CAPTURE_FPS
+        pending = capture_chunks(clips, fps)
         sources = []
+        source_bounds = []
+        restarts = 0
         env = dict(os.environ, PATH=str(ffmpeg) + os.pathsep + os.environ["PATH"])
-        log_path = Path(tempfile.gettempdir()) / "cs2-editor-capture.log"
+        log_path = Path(tempfile.gettempdir()) / f"cs2-editor-capture-{uuid.uuid4().hex[:12]}.log"
         batch = 0
-        with log_path.open("w", encoding="utf-8") as log:
+        with log_path.open("x", encoding="utf-8") as log:
             while pending:
                 base = f"sequence_{batch}"
                 spans = [capture_span(start, end, first=index == 0)
@@ -85,9 +90,9 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
                 }
                 config = root / "clips.json"
                 config.write_text(json.dumps(definition), encoding="utf-8")
-                progress(f"正在启动 CS2，剩余 {len(pending)} 个片段…")
-                completed = 0
-                timed_out = False
+                total = len(sources) + len(pending)
+                progress(f"启动 CS2 · 已录制 {len(sources)}/{total} 段（{fps}fps）")
+                tracker = CaptureLogProgress(base, len(pending))
                 with subprocess.Popen(
                     [str(RECORDER), "generate", "--file", str(config)], cwd=root, env=env,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -96,35 +101,36 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
                     for line in process.stdout:
                         log.write(line)
                         log.flush()
-                        match = re.search(r"Clip (\d+)/\d+ started", line)
-                        if match:
-                            progress(f"CS2 正在录制片段 {len(sources) + int(match[1])}/{len(sources) + len(pending)}")
-                        if re.search(r"Clip \d+/\d+: " + base + r"_\d+\.mp4", line):
-                            completed += 1
-                        if "WaitForEndTick" in line and "timed out" in line:
-                            timed_out = True
-                if process.returncode == 0:
-                    completed = len(pending)
+                        update = tracker.feed(line)
+                        if update:
+                            phase, index, percent = update
+                            detail = f" · 当前 {percent}%" if percent is not None else ""
+                            count = len(sources) + tracker.completed_prefix()
+                            progress(f"{phase} · 录制段 {len(sources) + index}/{total} · 已完成 {count}/{total}{detail}")
+                completed = len(pending) if process.returncode == 0 else tracker.completed_prefix()
                 for index, (start, end, initial, updates) in enumerate(pending[:completed]):
                     recording = root / f"{base}_{index:03}.mp4"
-                    if not recording.is_file():
+                    if not recording.is_file() or recording.stat().st_size <= 0:
                         raise RuntimeError(f"录制片段缺失，详情见 {log_path}")
                     _, _, source_start, source_end = spans[index]
                     sources.append((str(recording), source_start, source_end, initial, updates))
+                    source_bounds.append((start, end))
                 pending = pending[completed:]
                 if process.returncode:
-                    if not timed_out or not pending:
-                        raise RuntimeError(f"CS2 录制失败。详细日志：{log_path}")
-                    start, end, initial, updates = pending[0]
-                    if end - start <= 2:
-                        raise RuntimeError(f"CS2 回放没有到达目标时间。详细日志：{log_path}")
-                    middle = round((start + end) * 32) / 64
-                    offset = middle - start
-                    before = [(t, text) for t, text in updates if t < offset]
-                    after = [(t - offset, text) for t, text in updates if t >= offset]
-                    right_initial = before[-1][1] if before else initial
-                    pending[:1] = [(start, middle, initial, before),
-                                   (middle, end, right_initial, after)]
-                    progress("当前片段录制超时，已保留完成的片段，正在分段重试…")
+                    failure = tracker.failure
+                    parts = retry_capture(pending[0], failure, restarts) if pending else None
+                    if parts is not None:
+                        pending[:1] = parts
+                        restarts += 1
+                        log.write(f"Retry {restarts}: timeout, split first pending span.\n")
+                        progress(f"回放超时 · 已保留 {len(sources)} 段 · 分段重试 1/1（不降低画质）")
+                    elif failure == "encoder":
+                        raise RuntimeError(f"录制编码器失败（FFmpeg/NVENC），已停止自动重试。建议手动选择 30fps 或更低分辨率后再试；日志：{log_path}")
+                    elif failure == "timeout":
+                        raise RuntimeError(f"CS2 回放超时，已达到重试上限或片段太短。建议手动选择 30fps 或更低分辨率后再试；日志：{log_path}")
+                    else:
+                        raise RuntimeError(f"CS2 录制失败，未自动反复启动游戏。详情见日志：{log_path}")
                 batch += 1
-        encode_clips(destination, sources, progress, advanced, montage, broadcast=broadcast)
+        encode_clips(destination, sources, progress, advanced, montage, broadcast=broadcast,
+                     continuous_seams=continuous_capture_seams(source_bounds),
+                     emphasis_times=capture_kill_moments(source_bounds, emphasis_ticks))

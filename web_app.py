@@ -152,7 +152,10 @@ def serve():
                                     clips = make_clips(selected, kills, 0, 64, float("inf"),
                                                        deaths=deaths, style=style, show_label=show_label, montage=montage)
                                     name = settings["player"].rsplit(" [", 1)[0]
-                                    record_demo(demo, output, player, name, clips, update, advanced, montage, broadcast=transition == "broadcast")
+                                    capture_style = {"broadcast": transition == "broadcast"}
+                                    if transition == "broadcast":
+                                        capture_style["emphasis_ticks"] = sorted({event["tick"] for event in kills})
+                                    record_demo(demo, output, player, name, clips, update, advanced, montage, **capture_style)
                                     with lock:
                                         state.update(output=output, filename=f"{name}-{mode}.mp4", message="视频已生成，可以下载。")
                                 except Exception as error:

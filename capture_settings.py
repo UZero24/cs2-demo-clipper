@@ -1,5 +1,6 @@
 ﻿"""Validated advanced capture settings shared by the web editor and encoder."""
 from dataclasses import dataclass
+import re
 
 DEFAULT_CAPTURE_SIZE = (1920, 1080)
 DEFAULT_CAPTURE_FPS = 30
@@ -20,6 +21,92 @@ def capture_span(start, end, *, first=False):
     else:
         capture_tick = start_tick
     return capture_tick, end_tick, (start_tick - capture_tick) / 64, (end_tick - capture_tick) / 64
+
+
+# CSVG v0.10.1 uses wall-clock playback timeout = game duration + 30s.
+# A 60fps render can exceed it on a busy machine. Break long high-frame-rate
+# captures inside a single invocation; keep the final edit continuous.
+MAX_CAPTURE_RESTARTS = 1
+HIGH_FPS_CHUNK_SECONDS = 8.0
+
+
+def split_capture_clip(clip, middle):
+    start, end, initial, updates = clip
+    offset = middle - start
+    before = [(t, text) for t, text in updates if t < offset]
+    after = [(t - offset, text) for t, text in updates if t >= offset]
+    return ((start, middle, initial, before),
+            (middle, end, before[-1][1] if before else initial, after))
+
+
+def capture_chunks(clips, fps):
+    if fps < 60:
+        return list(clips)
+    result = []
+    for clip in clips:
+        while clip[1] - clip[0] > HIGH_FPS_CHUNK_SECONDS:
+            remaining = clip[1] - clip[0]
+            # Avoid creating a sub-second last clip if the span barely exceeds the cap.
+            middle = round((clip[0] + clip[1]) * 32) / 64 if remaining <= HIGH_FPS_CHUNK_SECONDS + 2 else clip[0] + HIGH_FPS_CHUNK_SECONDS
+            first, clip = split_capture_clip(clip, middle)
+            result.append(first)
+        result.append(clip)
+    return result
+
+
+def continuous_capture_seams(bounds):
+    return {i for i in range(1, len(bounds)) if abs(bounds[i][0] - bounds[i - 1][1]) < 1 / 128}
+
+
+def capture_kill_moments(bounds, kill_ticks):
+    times = sorted(set(tick / 64 for tick in kill_ticks))
+    return [[moment - start for moment in times if start <= moment < end] for start, end in bounds]
+
+
+def retry_capture(clip, failure, restarts):
+    if failure != "timeout" or restarts >= MAX_CAPTURE_RESTARTS or clip[1] - clip[0] < 4:
+        return None
+    return split_capture_clip(clip, round((clip[0] + clip[1]) * 32) / 64)
+
+
+class CaptureLogProgress:
+    """Parse the official CLI plain output without treating failed attempts as success."""
+    def __init__(self, base, count):
+        self.base, self.count = base, count
+        self.success = set()
+        self.failure = None
+
+    def feed(self, line):
+        line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
+        lower = line.lower()
+        if "image pipe encode failed" in lower or "encoder exited" in lower:
+            self.failure = "encoder"
+        elif "waitforendtick" in lower and "timed out" in lower and self.failure != "encoder":
+            self.failure = "timeout"
+        match = re.search(r"Clip\s+(\d+)/(\d+)", line, re.I)
+        if not match or int(match[2]) != self.count:
+            return None
+        index = int(match[1])
+        if not 1 <= index <= self.count:
+            return None
+        success = re.search(r"Clip\s+\d+/\d+:\s+" + re.escape(self.base) + r"_(\d+)\.mp4\b", line, re.I)
+        if success and int(success[1]) == index - 1:
+            self.success.add(index)
+            return "已完成", index, 100
+        labels = {"loading demo": "载入 Demo", "preparing capture": "准备录制", "recording": "录制", "finalizing": "封装片段"}
+        for phase, label in labels.items():
+            if "(" + phase + ")" in lower:
+                percent = re.search(r"(\d{1,3})%", line)
+                return label, index, min(100, int(percent[1])) if percent and phase == "recording" else None
+        if " started:" in lower:
+            return "准备录制", index, None
+        return None
+
+    def completed_prefix(self):
+        completed = 0
+        while completed + 1 in self.success:
+            completed += 1
+        return completed
 
 
 SIZES = {

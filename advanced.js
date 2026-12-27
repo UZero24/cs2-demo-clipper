@@ -31,6 +31,10 @@ function advancedControls(busy) {
   toggle.setAttribute('aria-expanded', String(toggle.checked));
   panel.hidden = !toggle.checked;
   panel.disabled = busy || !toggle.checked;
+  advancedElement('staticReference').hidden = toggle.checked;
+  advancedElement('advancedReference').hidden = !toggle.checked;
+  advancedElement('referenceNote').textContent = toggle.checked ? '示例画面；右侧可拖动战绩位置，实际以录制为准。' : '固定构图样例，不是视频播放器。';
+  updateOutputSpec();
 }
 
 function drawReference(canvas, layout) {
@@ -129,11 +133,19 @@ function drawReference(canvas, layout) {
     g.textAlign=custom && layout.x>50 ? 'right':'left';
     g.textBaseline='top';g.fillStyle='white';g.font='bold '+layout.fontSize+'px Arial';
     const value=advancedElement('counter').value==='击杀-死亡' ? 'i20' : '1';
-    g.fillText((advancedElement('showLabel').checked ? 'KILLS  ' : '')+value,x,y);
+    const text=(advancedElement('showLabel').checked ? 'KILLS  ' : '')+value;
+    g.strokeStyle='rgba(0,0,0,.75)';g.lineWidth=2;g.strokeText(text,x,y);g.fillText(text,x,y);
   }
 }
 
+function updateOutputSpec() {
+  const val = availableSizes && advancedElement('advancedOn').checked ? readLayout() : baseLayout;
+  advancedElement('outputResolution').textContent = val.size.replace('x',' × ')+' · '+val.fps+'fps';
+  advancedElement('outputCodec').textContent = 'H.264 / AAC · CRF '+val.crf;
+}
+
 function refreshReference() {
+  updateOutputSpec();
   if (!availableSizes || !advancedElement('advancedOn').checked) return;
   const val=readLayout();
   for (const key of ['fov','radar','zoom','x','y','fontSize']) {

@@ -166,7 +166,7 @@ def ass_time(value):
     return f"{minutes // 60}:{minutes % 60:02}:{seconds // 100:02}.{seconds % 100:02}"
 
 
-def write_counter(path, length, text, updates, advanced=None):
+def write_counter(path, length, text, updates, advanced=None, *, emphasis=()):
     header = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1280
@@ -188,7 +188,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     start = 0
     for end, next_text in [*updates, (length, None)]:
         if text is not None and ass_time(end) != ass_time(start):
-            lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{placement}{text}\n")
+            pulse = (
+                r"{\fscx112\fscy112\c&H9BCDF2&\t(0,180,\fscx100\fscy100\c&HFFFFFF&)}"
+                if any(abs(start - moment) < 0.04 for moment in emphasis) else ""
+            )
+            lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{placement}{pulse}{text}\n")
         text = next_text
         start = end
     path.write_text("".join(lines), encoding="utf-8")
@@ -217,7 +221,20 @@ def broadcast_transition(length, enters, exits):
     return filters
 
 
-def encode_clips(destination, clips, progress, advanced=None, montage=False, *, broadcast=False):
+def esports_emphasis(length, moments):
+    """A short, event-synced tonal and border accent; preserve the entire HUD."""
+    windows = [(max(0, moment - 0.06), min(length, moment + 0.18))
+               for moment in moments if 0 <= moment < length]
+    if not windows:
+        return []
+    enable = "+".join(f"between(t,{start:.2f},{end:.2f})" for start, end in windows)
+    return [
+        f"eq=contrast=1.10:brightness=0.014:saturation=1.04:enable='{enable}'",
+        f"drawbox=x=iw*0.025:y=ih*0.025:w=iw*0.95:h=ih*0.95:color=0xE9BB72@0.40:t=2:enable='{enable}'",
+    ]
+
+
+def encode_clips(destination, clips, progress, advanced=None, montage=False, *, broadcast=False, continuous_seams=(), emphasis_times=()):
     import imageio_ffmpeg
 
     executable = imageio_ffmpeg.get_ffmpeg_exe()
@@ -239,9 +256,12 @@ def encode_clips(destination, clips, progress, advanced=None, montage=False, *, 
             progress(f"正在编码片段 {index + 1} / {len(clips)}")
             filters = ["pad=ceil(iw/2)*2:ceil(ih/2)*2"]
             length = end - start
-            enters, exits = index > 0, index < len(clips) - 1
+            enters = index > 0 and index not in continuous_seams
+            exits = index < len(clips) - 1 and index + 1 not in continuous_seams
+            emphasis = emphasis_times[index] if broadcast and index < len(emphasis_times) else ()
             if broadcast:
                 filters.extend(broadcast_transition(length, enters, exits))
+                filters.extend(esports_emphasis(length, emphasis))
             # Preserve the hard picture cut and the game audio dynamics. Tiny
             # audio fades remove clicks without muting the next encounter.
             fades = []
@@ -253,7 +273,7 @@ def encode_clips(destination, clips, progress, advanced=None, montage=False, *, 
             fades.append("alimiter=limit=0.90:level=0:latency=1")
             audio_filters = ["-af", ",".join(fades)]
             if initial is not None:
-                write_counter(root / "counter.ass", end - start, initial, updates, advanced)
+                write_counter(root / "counter.ass", end - start, initial, updates, advanced, emphasis=emphasis)
                 filters.append("subtitles=counter.ass")
             name = f"clip{index}.mp4"
             ffmpeg([
