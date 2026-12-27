@@ -6,6 +6,7 @@ import tempfile
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from rounds import full_round_plan
 
 WEAPONS = {
     "狙击": "awp ssg08 scar20 g3sg1",
@@ -14,7 +15,7 @@ WEAPONS = {
     "冲锋枪": "mac10 mp9 mp7 mp5sd ump45 p90 bizon",
 }
 ALL = "全部枪械"
-MODES = ("高光", "全部击杀", "全部死亡", "击杀和死亡", "单回合特剪")
+MODES = ("高光", "全部击杀", "全部死亡", "击杀和死亡", "单回合特剪", "完整回合")
 
 
 def read_demo(path):
@@ -120,6 +121,10 @@ def make_clips(selected, kills, tick_zero, tick_rate, duration, *,
         else:
             windows.append((start, end))
         previous_round = event_round
+    return counter_clips(windows, kills, tick_zero, tick_rate, deaths=deaths, style=style, show_label=show_label)
+
+
+def counter_clips(windows, kills, tick_zero, tick_rate, *, deaths=(), style="仅击杀", show_label=True):
     if style == "不显示":
         return [(start, end, None, []) for start, end in windows]
     kill_times = sorted(tick_zero + event["tick"] / tick_rate for event in kills)
@@ -141,8 +146,11 @@ def make_clips(selected, kills, tick_zero, tick_rate, duration, *,
     return clips
 
 
-def preview_selection(events, player, mode, category, highlights=None, round_id=None):
+def preview_selection(events, player, mode, category, highlights=None, round_id=None, *, round_boundaries=None, include_freeze=False):
     """Describe the exact pre-encoding clip windows without launching CS2."""
+    if mode == "完整回合":
+        _, kills = select_events(events, player, "全部击杀", ALL)
+        return full_round_plan(events, player, kills, round_boundaries or {}, round_id, include_freeze)
     montage = mode == "单回合特剪"
     rounds = []
     if montage:
@@ -338,7 +346,9 @@ class Editor:
         self.player_box.grid(row=3, column=1, columnspan=2, sticky="ew", pady=8)
         filters = ttk.Frame(panel)
         filters.grid(row=4, column=1, columnspan=2, sticky="w", pady=8)
-        for mode in MODES:
+        # The web workspace owns verified full-round selection; the legacy
+        # Tk editor must not present an unsupported complete-round button.
+        for mode in MODES[:-1]:
             ttk.Button(filters, text=mode, command=lambda choice=mode: self.mode.set(choice)).pack(side="left", padx=(0, 6))
         self.weapon_box = ttk.Combobox(filters, textvariable=self.category, values=[ALL, *WEAPONS], state="readonly", width=10)
         self.weapon_box.pack(side="left")

@@ -39,8 +39,8 @@ label{display:grid;gap:6px;font-size:12px;color:#c3cbd4}.field-stack{display:gri
 #sourceMeta{font-size:11px;color:var(--muted);display:block;white-space:normal;overflow-wrap:anywhere}
 output{display:block;color:#d4dbe5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;font-size:12px}
 #source:empty,#status:empty{display:none}
-#roundMode{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-top:13px!important}
-#roundMode .mode-symbol{font:500 15px/1 system-ui;color:var(--gold)}#roundMode.primary .mode-symbol{color:#292216}
+#roundMode,#fullRoundMode{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-top:13px!important}
+#roundMode .mode-symbol,#fullRoundMode .mode-symbol{font:500 15px/1 system-ui;color:var(--gold)}#roundMode.primary .mode-symbol,#fullRoundMode.primary .mode-symbol{color:#292216}
 .highlight-options{display:grid;grid-template-columns:1fr 1fr;gap:6px 6px;margin-top:13px}.highlight-options label{display:flex;align-items:center;gap:6px;padding:6px;border:1px solid #39414c;background:#222730;border-radius:4px;font-size:11px;cursor:pointer;min-width:0}
 .highlight-options label:has(input:checked){border-color:#786a4d;background:#2c2923;color:#edcf94}
 input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[type=checkbox]{width:15px;height:15px;margin:0;flex:none}
@@ -103,7 +103,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
   .source-current{margin-top:9px}
   .media-panel .field-stack{gap:8px}
   .media-panel select{padding:7px 9px}
-  #roundMode{margin-top:9px!important;padding:7px 9px}
+  #roundMode,#fullRoundMode{margin-top:9px!important;padding:7px 9px}
   .highlight-options{margin-top:9px;gap:4px 6px}
   .highlight-options label{padding:4px 5px}
   #roundRow{margin-top:9px}
@@ -155,8 +155,14 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
         <label>枪械<select id="weapon"></select></label>
       </div>
       <button id="roundMode" type="button" aria-pressed="false">单回合特剪<span class="mode-symbol" aria-hidden="true">▥</span></button>
+      <button id="fullRoundMode" type="button" aria-pressed="false">完整回合<span class="mode-symbol" aria-hidden="true">▤</span></button>
       <div id="highlightRow" hidden><div class="highlight-options" id="highlightTypes" role="group" aria-label="高光类型"></div></div>
-      <div id="roundRow" hidden><label>高光回合<select id="round"></select></label></div>
+      <div id="roundRow" hidden><label>选择回合<select id="round"></select></label></div>
+      <div id="fullRoundOptions" hidden>
+        <label class="check"><input type="checkbox" id="includeFreeze">包含冻结准备时间</label>
+        <p>默认从冻结结束连续录到回合结束；若有真实后续边界，保留最多 1 秒结算。</p>
+        <output id="fullRoundInfo" aria-live="polite"></output>
+      </div>
       <output id="preview" aria-live="polite">导入比赛 Demo 后生成片段预排。</output>
     </div>
     <div class="block">
@@ -186,7 +192,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
     <section class="panel timeline-panel" aria-labelledby="timelineTitle">
       <div class="panel-title"><h2 id="timelineTitle">时间轴 · 片段预排</h2><span class="eyebrow">TIMELINE</span></div>
       <dl class="metrics">
-        <div><dt>匹配事件</dt><dd id="eventCount">—</dd></div>
+        <div><dt id="eventLabel">匹配事件</dt><dd id="eventCount">—</dd></div>
         <div><dt>合并片段</dt><dd id="clipCount">—</dd></div>
         <div><dt>预计成片</dt><dd id="estimatedDuration">—</dd></div>
       </dl>
@@ -274,17 +280,24 @@ function controls() {
   $('player').disabled = busy || !$('player').options.length;
   $('mode').disabled = busy;
   const roundMode = $('mode').value === '单回合特剪';
+  const fullRoundMode = $('mode').value === '完整回合';
   $('roundMode').disabled = busy || !$('mode').options.length;
   $('roundMode').classList.toggle('primary', roundMode);
   $('roundMode').setAttribute('aria-pressed', String(roundMode));
+  $('fullRoundMode').disabled = busy || !$('mode').options.length;
+  $('fullRoundMode').classList.toggle('primary',fullRoundMode);
+  $('fullRoundMode').setAttribute('aria-pressed',String(fullRoundMode));
+  $('fullRoundOptions').hidden=!fullRoundMode;
+  $('includeFreeze').disabled=busy;
+  $('eventLabel').textContent=fullRoundMode?'本回合击杀':'匹配事件';
   $('highlightRow').hidden = !['高光','单回合特剪'].includes($('mode').value);
-  $('roundRow').hidden = $('mode').value !== '单回合特剪';
+  $('roundRow').hidden = !roundMode && !fullRoundMode;
   $('transition').disabled = busy;
   $('round').disabled = busy || !$('round').options.length;
   $('highlightTypes').querySelectorAll('input').forEach(input => input.disabled = busy);
   $('counter').disabled = busy;
   $('showLabel').disabled = busy || $('counter').value === '不显示';
-  $('weapon').disabled = busy || $('mode').value === '全部死亡';
+  $('weapon').disabled = busy || fullRoundMode || $('mode').value === '全部死亡';
 }
 async function request(route, body) {
   const response = await fetch('./' + route, body === undefined ? {} : {method:'POST', body});
@@ -314,6 +327,7 @@ const params = () => JSON.stringify({
   highlights: Array.from($('highlightTypes').querySelectorAll('input:checked'), input => input.value),
   transition: $('transition').value,
   round: $('round').value === '' ? null : Number($('round').value),
+  includeFreeze: $('includeFreeze').checked,
   advanced: advancedPayload(), counter: $('counter').value, showLabel: $('showLabel').checked,
 });
 function formatTime(seconds, precision = 0) {
@@ -326,6 +340,7 @@ function formatTime(seconds, precision = 0) {
 let planSegments = [], planContext = null, selectedSegment = -1;
 function setEmpty(title, text) {
   planSegments = []; planContext = null; selectedSegment = -1;
+  $('fullRoundInfo').textContent='';
   $('previewPlan').hidden = true; $('previewEmpty').hidden = false;
   $('emptyTitle').textContent = title; $('emptyText').textContent = text;
   for (const id of ['eventCount','clipCount','estimatedDuration']) $(id).textContent = '—';
@@ -370,9 +385,10 @@ function showPlan(data) {
   if(data.selected_round!==null) $('round').value=String(data.selected_round);
   clips=data.clips;
   if(!clips || !data.segments.length) {
-    setEmpty('没有匹配片段','调整高光类型、选手或枪械筛选后重新计算。');
+    setEmpty('没有匹配片段',data.reason || '调整高光类型、选手或枪械筛选后重新计算。');
+    if(data.reason) $('fullRoundInfo').textContent=data.reason;
     $('eventCount').textContent='0'; $('clipCount').textContent='0'; $('estimatedDuration').textContent='00:00';
-    $('preview').textContent='这组条件没有匹配片段。';
+    $('preview').textContent=data.reason || '这组条件没有匹配片段。';
     controls(); return;
   }
   planContext=data;
@@ -402,7 +418,19 @@ function showPlan(data) {
   $('previewPlan').hidden=false; $('previewEmpty').hidden=true;
   $('eventCount').textContent=data.events; $('clipCount').textContent=data.clips;
   $('estimatedDuration').textContent=formatTime(data.duration_seconds,1);
-  $('preview').textContent=data.events+' 条匹配事件 · '+clips+' 个保留片段';
+  if(data.round_info) {
+    const r=data.round_info;
+    const description=(r.include_freeze?'从回合准备开始':'从冻结结束开始')+' · 全回合连续录制';
+    const notes=[];
+    if(r.start_clamped) notes.push('组件最早支持 Tick 96，首回合最前约 1.5 秒无法录制。');
+    if(r.player_died) notes.push('选手在本回合阵亡；阵亡后的观察画面由游戏回放决定。');
+    if(r.end_limited) notes.push('缺少可确认的后续边界，片段止于回合结束Tick，不额外推测结算画面。');
+    $('fullRoundInfo').textContent=description+'。'+notes.join('');
+    $('preview').textContent=data.events+' 次击杀 · 1 个连续回合';
+  } else {
+    $('fullRoundInfo').textContent='';
+    $('preview').textContent=data.events+' 条匹配事件 · '+clips+' 个保留片段';
+  }
   selectSegment(0);controls();
 }
 function showStatus(message) {
@@ -479,8 +507,17 @@ $('roundMode').onclick = () => {
   $('mode').value = $('mode').value === '单回合特剪' ? '高光' : '单回合特剪';
   preview();
 };
+$('fullRoundMode').onclick=()=>{
+  $('mode').value=$('mode').value==='完整回合'?'高光':'完整回合';
+  $('round').replaceChildren();
+  preview();
+};
+$('includeFreeze').onchange=preview;
 $('highlightTypes').onchange = preview;
-['player','mode','weapon','round'].forEach(id => $(id).onchange = preview);
+['player','mode','weapon','round'].forEach(id => $(id).onchange = () => {
+  if(id==='player'||id==='mode') $('round').replaceChildren();
+  preview();
+});
 
 $('export').onclick = async () => {
   busy = true;

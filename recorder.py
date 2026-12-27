@@ -30,7 +30,7 @@ def game_directory():
     raise RuntimeError("未找到 Steam 中安装的 CS2。")
 
 
-def record_demo(demo, destination, player_id, player_name, clips, progress, advanced=None, montage=False, *, broadcast=False, emphasis_ticks=()):
+def record_demo(demo, destination, player_id, player_name, clips, progress, advanced=None, montage=False, *, broadcast=False, emphasis_ticks=(), full_round=False):
     from app import encode_clips
 
     if not RECORDER.is_file():
@@ -42,10 +42,10 @@ def record_demo(demo, destination, player_id, player_name, clips, progress, adva
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as error:
             raise RuntimeError("已有剪辑窗口正在录制，请等待本次导出结束。") from error
-        _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast, emphasis_ticks)
+        _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast, emphasis_ticks, full_round)
 
 
-def _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast, emphasis_ticks=()):
+def _capture(demo, destination, player_id, player_name, clips, progress, encode_clips, advanced, montage, broadcast, emphasis_ticks=(), full_round=False):
     running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq cs2.exe", "/FO", "CSV", "/NH"],
                              capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if b'"cs2.exe"' in running.stdout.lower():
@@ -64,7 +64,7 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
             })
         (root / "appsettings.json").write_text(json.dumps(settings), encoding="utf-8")
         fps = advanced.fps if advanced else DEFAULT_CAPTURE_FPS
-        pending = capture_chunks(clips, fps)
+        pending = capture_chunks(clips, fps, continuous=full_round)
         sources = []
         source_bounds = []
         restarts = 0

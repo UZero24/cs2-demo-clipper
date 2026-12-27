@@ -8,9 +8,10 @@ import threading
 import webbrowser
 from urllib.parse import quote
 
-from app import ALL, COUNTERS, HIGHLIGHTS, MODES, WEAPONS, make_clips, preview_selection, read_demo, select_events
+from app import ALL, COUNTERS, HIGHLIGHTS, MODES, WEAPONS, make_clips, counter_clips, preview_selection, read_demo, select_events
 from capture_settings import CaptureSettings, SIZES
 from recorder import RECORDER, record_demo
+from rounds import read_round_boundaries
 
 
 def serve():
@@ -18,7 +19,7 @@ def serve():
     prefix = "/" + token
     html = Path(__file__).with_name("editor.html").read_bytes()
     lock = threading.Lock()
-    state = {"events": [], "players": {}, "busy": False, "message": "", "output": None, "filename": ""}
+    state = {"events": [], "players": {}, "round_boundaries": {}, "busy": False, "message": "", "output": None, "filename": ""}
 
     with tempfile.TemporaryDirectory(prefix="cs2-editor-") as directory:
         folder = Path(directory)
@@ -104,10 +105,14 @@ def serve():
                             events, players = read_demo(str(pending))
                             if not players:
                                 raise ValueError("这份 Demo 中没有可剪辑的选手事件。")
+                            try:
+                                boundaries = read_round_boundaries(str(pending))
+                            except Exception:
+                                boundaries = {}  # Normal highlight mode remains usable when boundary metadata is unavailable.
                             pending.replace(demo)
                         finally:
                             pending.unlink(missing_ok=True)
-                        state.update(events=events, players=players, output=None, message="")
+                        state.update(events=events, players=players, round_boundaries=boundaries, output=None, message="")
                         self.reply({"players": list(players)})
                     else:
                         if not 0 < length <= 4096:
@@ -128,17 +133,34 @@ def serve():
                         ):
                             raise ValueError("高光类型无效。")
                         montage = mode == "单回合特剪"
+                        full_round = mode == "完整回合"
+                        include_freeze = settings.get("includeFreeze", False)
+                        if not isinstance(include_freeze, bool):
+                            raise ValueError("回合准备时间选项无效。")
                         transition = settings.get("transition", "original")
                         if transition not in ("original", "broadcast"):
                             raise ValueError("转场样式无效。")
                         if is_preview:
-                            self.reply(preview_selection(events, player, mode, weapon, highlights, settings.get("round")))
+                            if full_round:
+                                self.reply(preview_selection(events, player, mode, weapon, highlights, settings.get("round"),
+                                                             round_boundaries=state["round_boundaries"], include_freeze=include_freeze))
+                            else:
+                                self.reply(preview_selection(events, player, mode, weapon, highlights, settings.get("round")))
                             return
 
-                        selected, kills = select_events(events, player, mode, weapon, highlights, settings.get("round"))
+                        plan = None
+                        if full_round:
+                            _, kills = select_events(events, player, "全部击杀", ALL)
+                            plan = preview_selection(events, player, mode, weapon, highlights, settings.get("round"),
+                                                     round_boundaries=state["round_boundaries"], include_freeze=include_freeze)
+                            if not plan["clips"]:
+                                raise ValueError(plan["reason"])
+                            selected = []
+                        else:
+                            selected, kills = select_events(events, player, mode, weapon, highlights, settings.get("round"))
                         if not RECORDER.is_file():
                             raise ValueError("内置录制组件缺失，请从完整的工具目录启动。")
-                        elif not selected:
+                        elif not selected and not full_round:
                             raise ValueError("当前筛选没有可剪辑的事件。")
                         else:
                             def update(message):
@@ -149,10 +171,16 @@ def serve():
                                 output = folder / (secrets.token_hex(8) + ".mp4")
                                 try:
                                     deaths = [event for event in state["events"] if event.get("user_identity") == player]
-                                    clips = make_clips(selected, kills, 0, 64, float("inf"),
-                                                       deaths=deaths, style=style, show_label=show_label, montage=montage)
+                                    if full_round:
+                                        windows=[(segment["start"], segment["end"]) for segment in plan["segments"]]
+                                        clips=counter_clips(windows, kills, 0, 64, deaths=deaths, style=style, show_label=show_label)
+                                    else:
+                                        clips = make_clips(selected, kills, 0, 64, float("inf"),
+                                                           deaths=deaths, style=style, show_label=show_label, montage=montage)
                                     name = settings["player"].rsplit(" [", 1)[0]
                                     capture_style = {"broadcast": transition == "broadcast"}
+                                    if full_round:
+                                        capture_style["full_round"] = True
                                     if transition == "broadcast":
                                         capture_style["emphasis_ticks"] = sorted({event["tick"] for event in kills})
                                     record_demo(demo, output, player, name, clips, update, advanced, montage, **capture_style)

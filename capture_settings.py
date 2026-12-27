@@ -39,15 +39,16 @@ def split_capture_clip(clip, middle):
             (middle, end, before[-1][1] if before else initial, after))
 
 
-def capture_chunks(clips, fps):
-    if fps < 60:
+def capture_chunks(clips, fps, *, continuous=False):
+    if fps < 60 and not continuous:
         return list(clips)
+    limit = HIGH_FPS_CHUNK_SECONDS if fps >= 60 else 12.0 if fps >= 30 else 16.0
     result = []
     for clip in clips:
-        while clip[1] - clip[0] > HIGH_FPS_CHUNK_SECONDS:
+        while clip[1] - clip[0] > limit:
             remaining = clip[1] - clip[0]
             # Avoid creating a sub-second last clip if the span barely exceeds the cap.
-            middle = round((clip[0] + clip[1]) * 32) / 64 if remaining <= HIGH_FPS_CHUNK_SECONDS + 2 else clip[0] + HIGH_FPS_CHUNK_SECONDS
+            middle = round((clip[0] + clip[1]) * 32) / 64 if remaining <= limit + 2 else clip[0] + limit
             first, clip = split_capture_clip(clip, middle)
             result.append(first)
         result.append(clip)
