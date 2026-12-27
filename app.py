@@ -75,7 +75,9 @@ def select_events(events, player, mode, category, highlights=None, round_id=None
         ]
     if mode == "单回合特剪" and selected:
         candidate_rounds = {event["total_rounds_played"] for event in selected}
-        chosen_round = round_id if round_id in candidate_rounds else min(candidate_rounds)
+        chosen_round = round_id if round_id in candidate_rounds else max(
+            candidate_rounds, key=lambda candidate: (round_counts[candidate], -candidate)
+        )
         selected = [event for event in kills if event["total_rounds_played"] == chosen_round]
     if mode == "击杀和死亡":
         deaths = [event for event in events if event.get("user_identity") == player]
@@ -97,15 +99,27 @@ def counter_text(kills, deaths, style, show_label):
 def make_clips(selected, kills, tick_zero, tick_rate, duration, *,
                deaths=(), style="仅击杀", show_label=True, montage=False):
     windows = []
-    for event in selected:
+    # Keep the original match order. For a one-round highlight, provide a
+    # little more first-contact context and let the final elimination breathe.
+    events = sorted(selected, key=lambda event: event["tick"])
+    events = [event for event in events if 0 <= tick_zero + event["tick"] / tick_rate < duration]
+    previous_round = None
+    for index, event in enumerate(events):
         moment = tick_zero + event["tick"] / tick_rate
-        if not 0 <= moment < duration:
-            continue
-        start, end = max(0, moment - (3 if montage else 5)), min(duration, moment + (1.5 if montage else 3))
-        if windows and start <= windows[-1][1]:
-            windows[-1] = (windows[-1][0], end)
+        event_round = event.get("total_rounds_played")
+        first_in_round = index == 0 or previous_round != event_round
+        last_in_round = index == len(events) - 1 or events[index + 1].get("total_rounds_played") != event_round
+        before = (3.5 if first_in_round else 3) if montage else 5
+        after = (2.25 if last_in_round else 1.5) if montage else 3
+        start, end = max(0, moment - before), min(duration, moment + after)
+        # A jump of less than a second destroys the sense of a continuous
+        # firefight; keep it instead when the events are in the same round.
+        gap = 0.75 if montage and not first_in_round and event_round is not None else 0
+        if windows and start <= windows[-1][1] + gap:
+            windows[-1] = (windows[-1][0], max(end, windows[-1][1]))
         else:
             windows.append((start, end))
+        previous_round = event_round
     if style == "不显示":
         return [(start, end, None, []) for start, end in windows]
     kill_times = sorted(tick_zero + event["tick"] / tick_rate for event in kills)
@@ -159,7 +173,7 @@ PlayResX: 1280
 PlayResY: 720
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Arial,32,&H00FFFFFF,&H00FFFFFF,&HFF000000,&HFF000000,-1,0,0,0,100,100,0,0,1,0,0,7,12,12,294,1
+Style: Default,Arial,32,&H00FFFFFF,&H00FFFFFF,&H40000000,&H70000000,-1,0,0,0,100,100,0,0,1,1.5,0.7,7,12,12,294,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
@@ -189,21 +203,17 @@ def export_video(source, destination, selected, kills, tick_zero, rate, progress
 
 
 def broadcast_transition(length, enters, exits):
-    """Sweep diagonal stepped bands across a hard cut without retiming the footage."""
+    """Restrained edge sweep: the action and HUD never get covered."""
     filters = []
-    beat = min(0.025, length / 36)
-    for band in range(9):
-        # The seam ends and begins on the same amber frame. Each horizontal
-        # band releases toward the right, giving the sweep a diagonal edge.
-        y = f"ih*{band}/9"
+    beat = min(0.018, length / 40)
+    for band in range(5):
+        y = f"ih*{band}/5"
         if exits:
-            onset = max(0, length - beat * (10 - band))
-            filters.append(f"drawbox=x=0:y={y}:w=iw:h=ih/9+2:color=0xF5AD36:t=fill:enable='gte(t,{onset})'")
+            onset = max(0, length - beat * (6 - band))
+            filters.append(f"drawbox=x=iw*0.96:y={y}:w=iw*0.04:h=ih/5+1:color=0xF5AD36@0.40:t=fill:enable='gte(t,{onset})'")
         if enters:
             release = beat * (band + 2)
-            filters.append(f"drawbox=x=0:y={y}:w=iw:h=ih/9+2:color=0xF5AD36:t=fill:enable='lt(t,{release})'")
-    if enters:
-        filters.append(f"drawbox=color=white@0.26:t=fill:enable='lt(t,{beat * 2})'")
+            filters.append(f"drawbox=x=0:y={y}:w=iw*0.04:h=ih/5+1:color=0xF5AD36@0.40:t=fill:enable='lt(t,{release})'")
     return filters
 
 
@@ -228,25 +238,20 @@ def encode_clips(destination, clips, progress, advanced=None, montage=False, *, 
         for index, (source, start, end, initial, updates) in enumerate(clips):
             progress(f"正在编码片段 {index + 1} / {len(clips)}")
             filters = ["pad=ceil(iw/2)*2:ceil(ih/2)*2"]
-            audio_filters = []
             length = end - start
+            enters, exits = index > 0, index < len(clips) - 1
             if broadcast:
-                enters = index > 0
-                exits = index < len(clips) - 1
                 filters.extend(broadcast_transition(length, enters, exits))
-                if enters or exits:
-                    fade_in = 0.06 if enters else 0
-                    fade_out = 0.08 if exits else 0
-                    fades = []
-                    if fade_in:
-                        fades.append(f"afade=t=in:d={fade_in}")
-                    if fade_out:
-                        fades.append(f"afade=t=out:st={max(0, length - fade_out)}:d={fade_out}")
-                    audio_filters = ["-af", ",".join(fades)]
-            elif montage:
-                tail = max(0, length - 0.22)
-                filters.extend(["fade=t=in:d=0.10", f"fade=t=out:st={tail}:d=0.22"])
-                audio_filters = ["-af", f"afade=t=in:d=0.10,afade=t=out:st={tail}:d=0.22"]
+            # Preserve the hard picture cut and the game audio dynamics. Tiny
+            # audio fades remove clicks without muting the next encounter.
+            fades = []
+            if enters:
+                fades.append(f"afade=t=in:d={min(0.035, length / 4)}")
+            if exits:
+                fade = min(0.050, length / 4)
+                fades.append(f"afade=t=out:st={max(0, length - fade)}:d={fade}")
+            fades.append("alimiter=limit=0.90:level=0:latency=1")
+            audio_filters = ["-af", ",".join(fades)]
             if initial is not None:
                 write_counter(root / "counter.ass", end - start, initial, updates, advanced)
                 filters.append("subtitles=counter.ass")
@@ -255,8 +260,8 @@ def encode_clips(destination, clips, progress, advanced=None, montage=False, *, 
                 "-ss", str(start), "-i", source, "-t", str(end - start),
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-vf", ",".join(filters),
-                "-c:v", "libx264", "-preset", "fast", "-crf", str(advanced.crf if advanced else 18), "-pix_fmt", "yuv420p",
-                *audio_filters, "-c:a", "aac", name,
+                "-c:v", "libx264", "-preset", "medium", "-crf", str(advanced.crf if advanced else 18), "-pix_fmt", "yuv420p",
+                *audio_filters, "-c:a", "aac", "-b:a", "192k", name,
             ], folder)
             entries.append(f"file '{name}'\n")
         progress("正在合并片段…")

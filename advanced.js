@@ -2,7 +2,7 @@
 // as the ASS baseline. The viewport width follows the selected aspect ratio.
 const advancedElement = id => document.getElementById(id);
 const baseLayout = {
-  ratio: '16:9', size: '1280x720', fps: 24, crf: 18, camera: 'eyes',
+  ratio: '16:9', size: '1920x1080', fps: 30, crf: 18, camera: 'eyes',
   fov: 60, radar: 1, zoom: 0.7, position: 'radar', x: 1, y: 41, fontSize: 32,
 };
 let availableSizes;
@@ -156,7 +156,7 @@ function initAdvanced(sizes) {
   const ratio=advancedElement('ratio'), size=advancedElement('size');
   ratio.replaceChildren(...Object.keys(sizes).map(r=>new Option(r,r)));
   function updateSizes() {
-    const tier=Math.max(size.selectedIndex,0);
+    const tier=size.selectedIndex < 0 ? 1 : size.selectedIndex;
     size.replaceChildren(...sizes[ratio.value].map(([w,h])=>new Option(w+' × '+h,w+'x'+h)));
     size.selectedIndex=tier;
     refreshReference();

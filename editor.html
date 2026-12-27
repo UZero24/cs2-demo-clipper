@@ -77,17 +77,17 @@ a{color:#ffd47a}output{display:block;color:#d9e3ef;white-space:pre-wrap;overflow
 <section>
 <h2>3. 导出视频</h2>
 <div class="counter-options">
-<label>转场样式<select id="transition"><option value="original">原版</option><option value="broadcast">赛事导播 · 斜向扫屏</option></select></label>
+<label>转场样式<select id="transition"><option value="original">自然直切</option><option value="broadcast">赛事导播 · 轻量边缘扫过</option></select></label>
 <label>画面统计<select id="counter"><option>仅击杀</option><option>击杀-死亡</option><option>不显示</option></select></label>
 <label class="check"><input type="checkbox" id="showLabel" checked>显示 KILLS 字样</label>
 </div>
-<div class="advanced-bar"><label class="switch"><input id="advancedOn" type="checkbox" aria-controls="advancedPanel" autocomplete="off">高级设置</label></div>
+<div class="advanced-bar"><label class="switch"><input id="advancedOn" type="checkbox" aria-controls="advancedPanel" autocomplete="off">高级设置（默认 1080p / 30fps）</label></div>
 <fieldset id="advancedPanel" hidden disabled aria-label="高级录制设置">
 <h3>画面与视角</h3>
 <div class="advanced-grid">
 <label>画面比例<select id="ratio"></select></label>
 <label>录制分辨率<select id="size"></select></label>
-<label>录制帧率<select id="fps"><option>24</option><option>30</option><option>60</option></select></label>
+<label>录制帧率<select id="fps"><option>24</option><option selected>30</option><option>60</option></select></label>
 <label>编码画质<select id="crf"><option value="23">节省空间 · CRF 23</option><option value="18" selected>清晰 · CRF 18</option><option value="16">高清晰 · CRF 16</option></select></label>
 <label>观察视角<select id="camera"><option value="eyes">选手第一人称</option><option value="chase">第三人称跟随</option></select></label>
 <label>持枪视野 <span>viewmodel_fov · <b id="fovValue"></b></span><input id="fov" type="range" min="54" max="68" value="60"></label>

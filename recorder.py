@@ -1,12 +1,13 @@
 ﻿import json
 import msvcrt
-import shutil
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import winreg
+
+from capture_settings import DEFAULT_CAPTURE_SIZE, DEFAULT_CAPTURE_FPS, capture_span
 
 ROOT = Path(__file__).resolve().parent
 RECORDER = ROOT / "runtime/csvg/csvg-0.10.1-win-x64/csvg.exe"
@@ -52,15 +53,13 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
     with tempfile.TemporaryDirectory(dir=Path(destination).resolve().parent) as directory:
         root = Path(directory)
         settings = {"Cs2VideoGenerator": {"Cs2RootInstallationDirectory": str(game)},
-                    "Capture": {"InEngine": {"FrameFormat": "Jpg", "IntermediateEncoderPreset": "p2"}},
+                    "Capture": {"InEngine": {"FrameFormat": "Jpg", "JpegQuality": 95}},
                     "Ffmpeg": {"BinaryDirectory": str(ffmpeg)}}
         if advanced:
             settings["Capture"]["InEngine"].update({
                 "AdditionalSetupCommands": advanced.setup_commands(),
-                "JpegQuality": {16: 97, 18: 90, 23: 82}[advanced.crf],
+                "JpegQuality": {16: 97, 18: 95, 23: 82}[advanced.crf],
             })
-        if not shutil.which("nvidia-smi.exe"):
-            settings["Capture"]["InEngine"].pop("IntermediateEncoderPreset")
         (root / "appsettings.json").write_text(json.dumps(settings), encoding="utf-8")
         pending = list(clips)
         sources = []
@@ -70,16 +69,18 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
         with log_path.open("w", encoding="utf-8") as log:
             while pending:
                 base = f"sequence_{batch}"
+                spans = [capture_span(start, end, first=index == 0)
+                         for index, (start, end, _, _) in enumerate(pending)]
                 definition = {
                     "settings": {"outputDirectory": directory, "baseFileName": base,
-                                 "width": advanced.width if advanced else 1280,
-                                 "height": advanced.height if advanced else 720,
-                                 "frameRate": advanced.fps if advanced else 24, "concatenateClips": False},
+                                 "width": advanced.width if advanced else DEFAULT_CAPTURE_SIZE[0],
+                                 "height": advanced.height if advanced else DEFAULT_CAPTURE_SIZE[1],
+                                 "frameRate": advanced.fps if advanced else DEFAULT_CAPTURE_FPS, "concatenateClips": False},
                     "clips": [
                         {"demoFilePath": str(Path(demo).resolve()), "matchChecksum": Path(demo).stem,
-                         "startTick": round(start * 64), "endTick": round(end * 64),
+                         "startTick": capture_tick, "endTick": end_tick,
                          "playerSteamId": int(player_id), "playerNameToSpectate": player_name}
-                        for start, end, _, _ in pending
+                        for capture_tick, end_tick, _, _ in spans
                     ],
                 }
                 config = root / "clips.json"
@@ -108,7 +109,8 @@ def _capture(demo, destination, player_id, player_name, clips, progress, encode_
                     recording = root / f"{base}_{index:03}.mp4"
                     if not recording.is_file():
                         raise RuntimeError(f"录制片段缺失，详情见 {log_path}")
-                    sources.append((str(recording), 0, end - start, initial, updates))
+                    _, _, source_start, source_end = spans[index]
+                    sources.append((str(recording), source_start, source_end, initial, updates))
                 pending = pending[completed:]
                 if process.returncode:
                     if not timed_out or not pending:

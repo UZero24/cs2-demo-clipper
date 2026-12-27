@@ -70,12 +70,12 @@ class ClipSelectionTests(unittest.TestCase):
         from app import preview_selection
         data = preview_selection(self.events, "selected", "单回合特剪", ALL, ["headshot"], 3)
         self.assertEqual(2, data["events"])
-        self.assertEqual(2, data["clips"])
+        self.assertEqual(1, data["clips"])
         self.assertEqual([1, 3, 5], data["rounds"])
         self.assertEqual(3, data["selected_round"])
-        self.assertAlmostEqual(9.0, data["duration_seconds"])
+        self.assertAlmostEqual(10.75, data["duration_seconds"])
         self.assertEqual(
-            [{"start": 27.0, "end": 31.5}, {"start": 32.0, "end": 36.5}],
+            [{"start": 26.5, "end": 37.25}],
             data["segments"],
         )
 

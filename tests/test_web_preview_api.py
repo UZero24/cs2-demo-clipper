@@ -74,14 +74,14 @@ class WebPreviewApiTests(unittest.TestCase):
             }
             self.assertEqual({
                 "events": 2, "clips": 1, "rounds": [1, 3],
-                "selected_round": 1, "duration_seconds": 7.5,
-                "segments": [{"start": 7.0, "end": 14.5}],
+                "selected_round": 1, "duration_seconds": 8.75,
+                "segments": [{"start": 6.5, "end": 15.25}],
             }, self.preview(url, payload))
             payload["round"] = 3
             self.assertEqual({
-                "events": 2, "clips": 2, "rounds": [1, 3],
-                "selected_round": 3, "duration_seconds": 9.0,
-                "segments": [{"start": 27.0, "end": 31.5}, {"start": 32.0, "end": 36.5}],
+                "events": 2, "clips": 1, "rounds": [1, 3],
+                "selected_round": 3, "duration_seconds": 10.75,
+                "segments": [{"start": 26.5, "end": 37.25}],
             }, self.preview(url, payload))
             # Preview is read-only. Two simultaneous previews must not turn
             # the shared upload/export busy flag into a transient 409.
