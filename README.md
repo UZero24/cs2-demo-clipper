@@ -66,3 +66,8 @@ node --test tests/test_preview_queue.cjs
 ## 许可证与依赖
 
 本项目源码采用 [MIT 许可证](LICENSE)。CS2 由 Steam 提供。录制组件、Demo 解析库和 FFmpeg 使用各自的许可证，详见 [CS2 Video Generator 第三方声明](https://github.com/CS2OpenDev/CS2VideoGenerator/blob/v0.10.1/THIRD-PARTY-NOTICES.md)、[demoparser2](https://github.com/LaihoE/demoparser) 和 [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)。
+
+
+## 幽灵回放（实验）
+
+仅支持 Windows 上的本地 Demo 离线影视重现，禁止用于在线游戏或 VAC 受保护服务器。需要作者官方 [HLAE 2.194.0 便携版](https://github.com/advancedfx/advancedfx/releases/tag/v2.194.0)（非 Valve 官方组件），不随本项目分发。校验 ZIP SHA256: `82c3d4649ffcf9de93e1bc266061299280489ff465f9f2e6a38ac1877386eda1`，解压至 `%LOCALAPPDATA%/Programs/CS2 Ghost Replay HLAE`，或将环境变量 `CS2_GHOST_HLAE_DIR` 指向校验通过的同版本目录。重启工作台，选择幽灵回放、回合和击杀点，确认仅本地离线后导出。三轨同帧录制，两段合成：720p/30fps，前幽灵重现默认静音，后原实回放保留游戏原声。不改正常游戏配置或 Steam 存储。幽灵层过滤其他人物和地面血迹材质，光照、弹壳、阴影仍可能残留；两段均不显示 HUD或人工战绩。实际录制与预估会有少量帧误差，但三路必须完全对齐合成。

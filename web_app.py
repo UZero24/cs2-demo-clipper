@@ -1,4 +1,4 @@
-﻿import json
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
@@ -12,12 +12,14 @@ from app import ALL, COUNTERS, HIGHLIGHTS, MODES, WEAPONS, make_clips, counter_c
 from capture_settings import CaptureSettings, SIZES
 from recorder import RECORDER, record_demo
 from rounds import read_round_boundaries
+from ghost import MODE as GHOST_MODE, ghost_plan, hlae_ready, record_ghost, safe_player
 
 
 def serve():
     token = secrets.token_urlsafe(24)
     prefix = "/" + token
     html = Path(__file__).with_name("editor.html").read_bytes()
+    ghost_available = hlae_ready()
     lock = threading.Lock()
     state = {"events": [], "players": {}, "round_boundaries": {}, "busy": False, "message": "", "output": None, "filename": ""}
 
@@ -43,6 +45,9 @@ def serve():
             def do_GET(self):
                 if self.path == prefix + "/":
                     self.send(html, "text/html; charset=utf-8")
+                elif self.path in (prefix + "/boat-brand.webp", prefix + "/favicon.png"):
+                    name=self.path.rsplit("/",1)[1]
+                    self.send(Path(__file__).with_name(name).read_bytes(), "image/webp" if name.endswith(".webp") else "image/png")
                 elif self.path == prefix + "/preview-frame.jpg":
                     self.send(Path(__file__).with_name("preview-frame.jpg").read_bytes(), "image/jpeg")
                 elif self.path in (prefix + "/advanced.js", prefix + "/preview-queue.js"):
@@ -54,7 +59,8 @@ def serve():
                             "players": list(state["players"]), "ready": RECORDER.is_file(),
                             "busy": state["busy"], "message": state["message"],
                             "download": bool(state["output"]),
-                            "highlights": HIGHLIGHTS, "sizes": SIZES, "modes": MODES, "weapons": [ALL, *WEAPONS],
+                            "highlights": HIGHLIGHTS, "sizes": SIZES, "modes": [*MODES,GHOST_MODE], "weapons": [ALL, *WEAPONS],
+                            "ghost_ready": ghost_available,
                         })
                 elif self.path == prefix + "/download":
                     with lock:
@@ -120,8 +126,46 @@ def serve():
                         settings = json.loads(self.rfile.read(length))
                         player = players.get(settings.get("player"))
                         mode, weapon = settings.get("mode"), settings.get("weapon")
-                        if player is None or mode not in MODES or weapon not in (ALL, *WEAPONS):
+                        if player is None or mode not in (*MODES,GHOST_MODE) or weapon not in (ALL, *WEAPONS):
                             raise ValueError("请先选择 Demo、选手和剪辑模式。")
+                        if mode == GHOST_MODE:
+                            if not safe_player(player):
+                                raise ValueError("幽灵回放需要实际选手 SteamID。")
+                            _, kills = select_events(events, player, "全部击杀", ALL)
+                            plan = ghost_plan(kills,state["round_boundaries"],settings.get("round"),settings.get("ghostTick"))
+                            if is_preview:
+                                self.reply(plan)
+                                return
+                            if not plan["clips"]:
+                                raise ValueError(plan["reason"])
+                            if not hlae_ready():
+                                raise ValueError("HLAE 2.194.0 未就绪，请先安装作者官方便携版。")
+                            if settings.get("ghostConsent") is not True:
+                                raise ValueError("请明确确认仅对本地 Demo 离线录制。")
+                            audio=settings.get("ghostAudio",False)
+                            if not isinstance(audio,bool):
+                                raise ValueError("音频选项无效。")
+                            def update_ghost(message):
+                                with lock:
+                                    state["message"]=message
+                            def render_ghost():
+                                output=folder/(secrets.token_hex(8)+".mp4")
+                                try:
+                                    record_ghost(demo,output,player,plan["ghost_info"],update_ghost,ghost_audio=audio)
+                                    name=settings["player"].rsplit(" [",1)[0]
+                                    with lock:
+                                        state.update(output=output,filename=f"{name}-{GHOST_MODE}.mp4",message="幽灵双轨已合成，可下载。")
+                                except Exception as error:
+                                    update_ghost(f"导出失败：{error}")
+                                finally:
+                                    with lock:
+                                        state["busy"]=False
+                            with lock:
+                                state.update(message="正在准备离线幽灵回放…",output=None)
+                            threading.Thread(target=render_ghost,daemon=True).start()
+                            background=True
+                            self.reply({"message":"正在准备离线幽灵回放…"})
+                            return
                         advanced = CaptureSettings.from_request(settings.get("advanced"))
                         style = settings.get("counter", COUNTERS[0])
                         show_label = settings.get("showLabel", True)

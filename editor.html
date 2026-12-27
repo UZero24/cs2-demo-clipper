@@ -1,7 +1,8 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="./favicon.png" type="image/png">
 <title>CS2 自动剪辑</title>
 <style>
 :root{
@@ -18,7 +19,7 @@ button.primary:not(:disabled):hover{background:#f9db9e}.primary:disabled{opacity
 [hidden]{display:none!important}a{color:var(--gold-strong)}small{font-size:11px;font-weight:400;color:var(--muted)}strong{font-weight:600}
 header.appbar{height:66px;padding:0 clamp(14px,2.5vw,34px);display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #383d46;background:#191d23}
 .identity{display:flex;align-items:center;gap:12px;min-width:0}.brandmark{width:34px;height:34px;border:1px solid #b69963;background:#27271f;display:grid;place-items:center;flex:none;border-radius:5px}
-.brandmark svg{width:21px;height:21px;stroke:var(--gold-strong);fill:none;stroke-width:1.65}
+.brandmark img{width:32px;height:32px;object-fit:contain;display:block}.brandmark{border:0;background:transparent}
 .identity h1{font-size:18px;letter-spacing:.02em;margin:0;font-weight:650;line-height:1.2}.identity p{font-size:10px;margin:3px 0 0;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .appbar-right{display:flex;align-items:center;gap:15px}.appbar-right .divider{width:1px;height:24px;background:var(--line)}
 #runtimeStatus{display:inline-flex;gap:8px;align-items:center;font-size:12px;white-space:nowrap;color:#acb3bf}
@@ -39,8 +40,8 @@ label{display:grid;gap:6px;font-size:12px;color:#c3cbd4}.field-stack{display:gri
 #sourceMeta{font-size:11px;color:var(--muted);display:block;white-space:normal;overflow-wrap:anywhere}
 output{display:block;color:#d4dbe5;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;font-size:12px}
 #source:empty,#status:empty{display:none}
-#roundMode,#fullRoundMode{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-top:13px!important}
-#roundMode .mode-symbol,#fullRoundMode .mode-symbol{font:500 15px/1 system-ui;color:var(--gold)}#roundMode.primary .mode-symbol,#fullRoundMode.primary .mode-symbol{color:#292216}
+#roundMode,#fullRoundMode,#ghostMode{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-top:13px!important}
+#roundMode .mode-symbol,#fullRoundMode .mode-symbol,#ghostMode .mode-symbol{font:500 15px/1 system-ui;color:var(--gold)}#roundMode.primary .mode-symbol,#fullRoundMode.primary .mode-symbol,#ghostMode.primary .mode-symbol{color:#292216}
 .highlight-options{display:grid;grid-template-columns:1fr 1fr;gap:6px 6px;margin-top:13px}.highlight-options label{display:flex;align-items:center;gap:6px;padding:6px;border:1px solid #39414c;background:#222730;border-radius:4px;font-size:11px;cursor:pointer;min-width:0}
 .highlight-options label:has(input:checked){border-color:#786a4d;background:#2c2923;color:#edcf94}
 input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[type=checkbox]{width:15px;height:15px;margin:0;flex:none}
@@ -103,7 +104,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
   .source-current{margin-top:9px}
   .media-panel .field-stack{gap:8px}
   .media-panel select{padding:7px 9px}
-  #roundMode,#fullRoundMode{margin-top:9px!important;padding:7px 9px}
+  #roundMode,#fullRoundMode,#ghostMode{margin-top:9px!important;padding:7px 9px}
   .highlight-options{margin-top:9px;gap:4px 6px}
   .highlight-options label{padding:4px 5px}
   #roundRow{margin-top:9px}
@@ -126,7 +127,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
 </style>
 <header class="appbar">
   <div class="identity">
-    <span class="brandmark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h18M3 17h18M8 4v16M16 4v16"/><path d="m6 9 5 3-5 3z" fill="currentColor" stroke="none" color="#edc985"/></svg></span>
+    <span class="brandmark" aria-hidden="true"><img src="./boat-brand.webp" alt=""></span>
     <div><h1>CS2 自动剪辑</h1><p>DEMO CLIPPER · WORKSPACE</p></div>
   </div>
   <div class="appbar-right"><span class="local-label">本地工作台</span><span class="divider" aria-hidden="true"></span><span id="runtimeStatus" role="status" data-state="checking">正在检查录制组件</span></div>
@@ -156,12 +157,17 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
       </div>
       <button id="roundMode" type="button" aria-pressed="false">单回合特剪<span class="mode-symbol" aria-hidden="true">▥</span></button>
       <button id="fullRoundMode" type="button" aria-pressed="false">完整回合<span class="mode-symbol" aria-hidden="true">▤</span></button>
+      <button id="ghostMode" type="button" aria-pressed="false">幽灵回放<span class="mode-symbol" aria-hidden="true">◈</span></button>
       <div id="highlightRow" hidden><div class="highlight-options" id="highlightTypes" role="group" aria-label="高光类型"></div></div>
       <div id="roundRow" hidden><label>选择回合<select id="round"></select></label></div>
       <div id="fullRoundOptions" hidden>
         <label class="check"><input type="checkbox" id="includeFreeze">包含冻结准备时间</label>
         <p>默认从冻结结束连续录到回合结束；若有真实后续边界，保留最多 1 秒结算。</p>
         <output id="fullRoundInfo" aria-live="polite"></output>
+      </div>
+      <div id="ghostOptions" hidden>
+        <label>选择回合中的击杀<select id="ghostTick"></select></label>
+        <output id="ghostInfo" aria-live="polite"></output>
       </div>
       <output id="preview" aria-live="polite">导入比赛 Demo 后生成片段预排。</output>
     </div>
@@ -219,12 +225,18 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
     <div class="inspector-grid">
       <div class="block">
         <div class="output-spec"><div><strong id="outputResolution">1920 × 1080 · 30fps</strong><small id="outputCodec">H.264 / AAC · CRF 18</small></div><span class="format">MP4</span></div>
-        <div class="field-stack">
+        <div id="ghostInspector" class="field-stack" hidden>
+        <label class="check"><input id="ghostAudio" type="checkbox">幽灵段保留原声（可能提前泄露信息）</label>
+        <label class="check"><input id="ghostConsent" type="checkbox">确认仅本地 Demo 离线录制，已退出游戏</label>
+        <p id="ghostStatus"></p>
+        <p>实验功能：同一 Demo 帧的幽灵重现与原实镜头，保留自身动作。幽灵段隐去其他人物和血迹，可能仍有光照、弹壳、阴影。前段默认静音，后段保留原声。仅支持离线回放。</p>
+        </div>
+        <div class="field-stack" id="normalInspector">
           <label>剪辑风格<select id="transition"><option value="original">自然直切</option><option value="broadcast">电影高光</option></select></label>
           <label id="rhythmLabel" hidden>&#33410;&#22863;&#24378;&#24230;<select id="rhythm"><option value="off">&#21407;&#36895;</option><option value="balanced" selected>&#36866;&#24230;</option><option value="strong">&#26126;&#26174;</option></select></label><small class="style-hint" id="styleHint">保留自然画面与原声。</small><label>画面统计<select id="counter"><option>仅击杀</option><option>击杀-死亡</option><option>不显示</option></select></label>
           <label class="check"><input type="checkbox" id="showLabel" checked>显示 KILLS 字样</label>
         </div>
-        <div class="advanced-bar">
+        <div class="advanced-bar" id="normalAdvancedBar">
           <label class="switch"><input id="advancedOn" type="checkbox" aria-controls="advancedPanel" autocomplete="off">高级录制设置</label>
           <small>分辨率、视角、雷达及战绩位置</small>
         </div>
@@ -268,13 +280,15 @@ input[type=checkbox],input[type=range]{accent-color:var(--gold-strong)}input[typ
 <script>
 const $ = id => document.getElementById(id);
 const fill = (id, values) => $(id).replaceChildren(...values.map(value => new Option(id === 'player' ? value.replace(/ \[.*\]$/, '') : value, value)));
-let ready = false, busy = false, clips = 0;
+let ready = false, ghostReady = false, busy = false, clips = 0;
+const isGhost=()=>$("mode").value==="幽灵回放";
 function controls() {
-  advancedControls(busy);
-  $('export').disabled = !ready || busy || !clips;
+  const ghostMode=isGhost(), componentReady=ghostMode?ghostReady:ready;
+  advancedControls(busy || ghostMode);
+  $('export').disabled = !componentReady || busy || !clips || (ghostMode && !$('ghostConsent').checked);
   const runtime=$('runtimeStatus');
-  runtime.dataset.state=busy ? 'busy' : ready ? 'ready' : 'missing';
-  runtime.textContent=busy ? '本机处理进行中' : ready ? '录制组件就绪' : '录制组件待就绪';
+  runtime.dataset.state=busy ? 'busy' : componentReady ? 'ready' : 'missing';
+  runtime.textContent=busy ? '本机处理进行中' : ghostMode ? (ghostReady?'HLAE 2.194.0 就绪':'HLAE 待安装') : (ready?'录制组件就绪':'录制组件待就绪');
   $('exportProgress').hidden=!busy;
   $('file').disabled = busy;
   $('player').disabled = busy || !$('player').options.length;
@@ -288,16 +302,29 @@ function controls() {
   $('fullRoundMode').classList.toggle('primary',fullRoundMode);
   $('fullRoundMode').setAttribute('aria-pressed',String(fullRoundMode));
   $('fullRoundOptions').hidden=!fullRoundMode;
+  $('ghostOptions').hidden=!ghostMode;
+  $('ghostInspector').hidden=!ghostMode; $('normalInspector').hidden=ghostMode; $('normalAdvancedBar').hidden=ghostMode;
+  $('ghostMode').disabled=busy || !$('mode').options.length;
+  $('ghostMode').classList.toggle('primary',ghostMode);
+  $('ghostMode').setAttribute('aria-pressed',String(ghostMode));
+  $('ghostTick').disabled=busy || !$('ghostTick').options.length;
+  $('ghostConsent').disabled=busy; $('ghostAudio').disabled=busy;
+  $('ghostStatus').textContent=ghostReady?'HLAE 2.194.0 已校验，720p / 30fps 双轨。':'HLAE 2.194.0 缺失或校验失败，参见 README 官方安装指南。';
+  if(ghostMode){
+    $('advancedPanel').hidden=true; $('advancedReference').hidden=true; $('staticReference').hidden=false;
+    $('outputResolution').textContent='1280 × 720 · 30fps';
+    $('outputCodec').textContent='H.264 / AAC · HLAE 双轨';
+  }
   $('includeFreeze').disabled=busy;
   $('eventLabel').textContent=fullRoundMode?'本回合击杀':'匹配事件';
   $('highlightRow').hidden = !['高光','单回合特剪'].includes($('mode').value);
-  $('roundRow').hidden = !roundMode && !fullRoundMode;
-  $('transition').disabled = busy; $('rhythm').disabled = busy;
+  $('roundRow').hidden = !roundMode && !fullRoundMode && !ghostMode;
+  $('transition').disabled = busy || ghostMode; $('rhythm').disabled = busy || ghostMode;
   $('round').disabled = busy || !$('round').options.length;
   $('highlightTypes').querySelectorAll('input').forEach(input => input.disabled = busy);
-  $('counter').disabled = busy;
-  $('showLabel').disabled = busy || $('counter').value === '不显示';
-  $('weapon').disabled = busy || fullRoundMode || $('mode').value === '全部死亡';
+  $('counter').disabled = busy || ghostMode;
+  $('showLabel').disabled = busy || ghostMode || $('counter').value === '不显示';
+  $('weapon').disabled = busy || ghostMode || fullRoundMode || $('mode').value === '全部死亡';
 }
 async function request(route, body) {
   const response = await fetch('./' + route, body === undefined ? {} : {method:'POST', body});
@@ -307,9 +334,9 @@ async function request(route, body) {
 }
 async function sync() {
   const data = await request('status');
-  ready = data.ready;
+  ready = data.ready; ghostReady=!!data.ghost_ready;
   busy = data.busy;
-  if (!ready) data.message ||= '内置录制组件缺失，请使用完整的工具目录。';
+  if (!ready && !isGhost()) data.message ||= '内置录制组件缺失，请使用完整的工具目录。';
   $('download').hidden = !data.download;
   showStatus(data.message);
   controls();
@@ -329,6 +356,7 @@ const params = () => JSON.stringify({
   player: $('player').value, mode: $('mode').value, weapon: $('weapon').value,
   highlights: Array.from($('highlightTypes').querySelectorAll('input:checked'), input => input.value),
   transition: $('transition').value, rhythm:$('rhythm').value,
+  ghostConsent:$('ghostConsent').checked,ghostAudio:$('ghostAudio').checked,ghostTick:$('ghostTick').value===''?null:Number($('ghostTick').value),
   round: $('round').value === '' ? null : Number($('round').value),
   includeFreeze: $('includeFreeze').checked,
   advanced: advancedPayload(), counter: $('counter').value, showLabel: $('showLabel').checked,
@@ -387,7 +415,9 @@ function showPlan(data) {
   $('round').replaceChildren(...data.rounds.map(round=>new Option('第 '+(Number(round)+1)+' 回合',round)));
   if(data.selected_round!==null) $('round').value=String(data.selected_round);
   clips=data.clips;
+  if(data.ghost_info){$('ghostTick').replaceChildren(...data.ghost_events.map((tick,i)=>new Option('\u51fb\u6740 '+(i+1)+' · '+formatTime(tick/64,1),tick)));$('ghostTick').value=String(data.ghost_info.tick);}
   if(!clips || !data.segments.length) {
+    if(isGhost()){$('ghostTick').replaceChildren(); $('ghostInfo').textContent='';}
     setEmpty('没有匹配片段',data.reason || '调整高光类型、选手或枪械筛选后重新计算。');
     if(data.reason) $('fullRoundInfo').textContent=data.reason;
     $('eventCount').textContent='0'; $('clipCount').textContent='0'; $('estimatedDuration').textContent='00:00';
@@ -405,7 +435,7 @@ function showPlan(data) {
   const total=Math.max(cursor,0.01);
   const from=planSegments[0].start,to=Math.max(planSegments[planSegments.length-1].end,from+0.01);
   ruler($('sourceRuler'),from,to); ruler($('outputRuler'),0,total);
-  $('sourceTrack').replaceChildren(...planSegments.map((s,i)=>segmentButton(s,i,from,to,s.start,s.end)));
+  $('sourceTrack').replaceChildren(...(data.ghost_info?planSegments.slice(0,1):planSegments).map((s,i)=>segmentButton(s,i,from,to,s.start,s.end)));
   $('outputTrack').replaceChildren(...planSegments.map((s,i)=>segmentButton(s,i,0,total,s.outStart,s.outEnd)));
   $('segmentList').replaceChildren(...planSegments.map((segment,index)=>{
     const row=document.createElement('li'), button=document.createElement('button');
@@ -422,7 +452,10 @@ function showPlan(data) {
   $('previewPlan').hidden=false; $('previewEmpty').hidden=true;
   $('eventCount').textContent=data.events; $('clipCount').textContent=data.clips;
   $('estimatedDuration').textContent=formatTime(data.duration_seconds,1);
-  if(data.round_info) {
+  if(data.ghost_info){
+    $('ghostInfo').textContent='两段使用同一段 Demo 及相同帧号，原时长约 '+formatTime(data.segments[0].end-data.segments[0].start,1)+'，成片预计 '+formatTime(data.duration_seconds,1);
+    $('preview').textContent='幽灵重现 → 原始同镜头';
+  } else if(data.round_info) {
     const r=data.round_info;
     const description=(r.include_freeze?'从回合准备开始':'从冻结结束开始')+' · 全回合连续录制';
     const notes=[];
@@ -486,6 +519,7 @@ async function loadFile(file) {
     await previewQueue(null);
     const data = await request('demo', file);
     fill('player', data.players);
+    $('ghostConsent').checked=false; $('ghostTick').replaceChildren();
     $('sourceName').textContent=file.name; $('sourceName').title=file.name;
     $('sourceMeta').textContent=prettySize(file.size)+' · '+data.players.length+' 名选手';
     $('source').textContent = '';
@@ -518,10 +552,19 @@ $('fullRoundMode').onclick=()=>{
   $('rhythm').value=$('mode').value==='完整回合'?'off':'balanced';
   preview();
 };
+$('ghostMode').onclick=()=>{
+  $('mode').value=isGhost()?'高光':'幽灵回放';
+  $('round').replaceChildren(); $('ghostTick').replaceChildren(); $('ghostConsent').checked=false;
+  preview();
+};
+$('ghostTick').onchange=preview;
+$('ghostConsent').onchange=controls;
 $('includeFreeze').onchange=preview;
 $('highlightTypes').onchange = preview;
 ['player','mode','weapon','round'].forEach(id => $(id).onchange = () => {
   if(id==='player'||id==='mode') $('round').replaceChildren();
+  if(id!=='weapon') $('ghostTick').replaceChildren();
+  if(id==='mode') $('ghostConsent').checked=false;
   if(id==='mode') $('rhythm').value=$('mode').value==='完整回合'?'off':'balanced';
   preview();
 });
