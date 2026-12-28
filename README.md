@@ -2,7 +2,7 @@
 
 拖入一场 CS2 Demo，选个选手，就能一键导出他的高光、击杀或死亡合集；打开「击杀-死亡」统计，1 杀 20 死会自动显示为 **`i20`**。
 
-工具在 Windows 本地解析 Demo、录制选手视角并生成 MP4。[下载源码 ZIP](https://github.com/UZero24/cs2-demo-clipper/archive/refs/heads/main.zip) · [GitHub 项目主页](https://github.com/UZero24/cs2-demo-clipper)
+工具在 Windows 本地解析 Demo、录制选手视角并生成 MP4。[下载源码 ZIP](https://github.com/SZR124/cs2-demo-clipper/archive/refs/heads/main.zip) · [GitHub 项目主页](https://github.com/SZR124/cs2-demo-clipper)
 
 ## 启动
 
